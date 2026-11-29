@@ -1001,35 +1001,371 @@ sem iniciarCorreccion[3]= ([3] 0);
         }
     }
 ```
-
-
  22. En una clínica hay un médico que debe atender a 20 pacientes de acuerdo al turno de cada uno de ellos (no puede atender al paciente con turno i+1 si aún no se atendió al turno i). Cada paciente ya conoce su turno al comenzar, entre 1 a 20). Al llegar espera hasta que el médico lo llame para ser atendido, se dirige al consultorio y luego espera hasta que el médico lo llame para ser atendido, se dirige al consultorio y luego espera hasta que el médico lo termine de atender para retirarse. Los únicos procesos que se pueden usar son los que representen a los pacientes y al médico. Se debe asegurar que nunca haya más de un paciente en el consultorio, no se puede usar el ID del proceso como turno.
+```
+    sem esperarLlamado[20]= ([20] 0);
+    sem ingresoConsultorio= 0;
+    sem salirConsultorio= 0;
+    sem avisoSalida= 0;
+
+    process Paciente[i=1..20]{
+        int turno; 
+
+        turno= obtenerTurno();
+        P(esperarLlamado[turno]);
+        V(ingresoConsultorio);
+        P(salirConsultorio);
+        V(avisoSalida);
+    }
+
+    process Medico{
+        for i=1..20{
+            V(esperarLlamado[i]);
+            P(ingresoConsultorio);
+            atenderPaciente();
+            V(salirConsultorio);
+            P(avisoSalida);
+        }
+    }
+```
 
  23. Simular la atención de una planta verificadora de vehículos, donde se revisan cuestiones de seguridad de vehículos de a uno por vez. Hay N vehículos que deben ser verificados, donde algunos son autos y otros ambulancias. Antes de ser verificados, los autos deben hacer el pago correspondiente en la caja de la planta, donde le entregarán el recibo de pago. Las ambulancias no pagan. Los vehículos son atendidos de acuerdo al orden de llegada pero siempre dando prioridad a las ambulancias.
+```
+    sem mutexCaja= 1;
+    sem mutexV= 1;
+    queue filaCaja;
+    queue filaAmb, filaAutos;               // cada una respeta el orden de llegada
+    sem avisoCaja= 0;
+    sem avisoVerif= 0;
+    sem esperaRecibo[N]= ([N] 0);
+    sem esperaVerif[N]= ([N] 0);
+    text recibos[N];
+
+    process Vehiculo[i=1..N]{
+        text tipo, recibo;
+
+        tipo= obtenerTipo();
+        if (tipo == "auto"){
+            P(mutexCaja);                   // primero paga en la caja
+            push(filaCaja, i);
+            V(mutexCaja);
+            V(avisoCaja);
+            P(esperaRecibo[i]);
+            recibo= recibos[i];
+            P(mutexV);                      // después se pone en la fila de verificación
+            push(filaAutos, i);
+            V(mutexV);
+        } else {
+            P(mutexV);
+            push(filaAmb, i);
+            V(mutexV);
+        }
+        V(avisoVerif);
+        P(esperaVerif[i]);
+    }
+
+    process Caja{
+        int id;
+
+        while (true){
+            P(avisoCaja);
+            P(mutexCaja);
+            pop(filaCaja, id);
+            V(mutexCaja);
+            recibos[id]= cobrar();
+            V(esperaRecibo[id]);
+        }
+    }
+
+    process Verificador{
+        int id;
+
+        while (true){
+            P(avisoVerif);
+            P(mutexV);
+            if (not empty(filaAmb)){        // prioridad a las ambulancias
+                pop(filaAmb, id);
+            } else {
+                pop(filaAutos, id);
+            }
+            V(mutexV);
+            Verificar();
+            V(esperaVerif[id]);
+        }
+    }
+```
 
  24. Simular un examen escrito que deben rendir 60 alumnos repartidos en 3 aulas (20 alumnos en cada una) con un docente en cada una de ellas. Cada alumno ya tiene asignado el aula en la que debe rendir. El docente de cada aula espera hasta que sus 20 alumnos hayan llegado para darles el enunciado del examen (el mismo para todos) y luego les corrige el examen de acuerdo al orden en que van entregando. Cada alumno cuando llega debe esperar a que su docente le dé el enunciado del examen, lo resuelve, lo entrega para que el mismo lo corrija y le deje su nota. Cuando el alumno ya tiene su nota se retira.
+```
+    sem mutexExamenes[3]=([3] 1);
+    sem mutexFila[3]= ([3] 1);
+    sem avisarLlegada[3]= ([3] 0);
+    sem esperaNota[60]= ([60] 0);
+    queue fila[3], filaE[3];
+    sem avisarEntrega[3]= ([3] 0);
+    int llegados[3]= ([3] 0);
+    sem esperaEnunciado[60]=([60] 0);
+    enunciados[60];
+    notas[60];
 
+    process Alumno[i=1..60]{
+        int nroAula, nota;
+        text enunciado, examen;
+
+        nroAula= obtenerNroAula();
+        P(mutexFila[nroAula]);
+        llegados[nroAula]++;
+        push(fila[nroAula], i);
+        if (llegados[nroAula] == 20){
+            V(avisarLlegada[nroAula]);
+        }
+        V(mutexFila[nroAula]);
+        P(esperaEnunciado[i]);
+        enunciado= enunciados[i];
+        examen= resolver(enunciado);
+        P(mutexExamenes[nroAula]);
+        push(filaE[nroAula], (i, examen));
+        V(mutexExamenes[nroAula]);
+        V(avisarEntrega[nroAula]);
+        P(esperaNota[i]);
+        nota= notas[i];
+    }
+
+    process Docente[i=1..3]{
+        int id, nota;
+        text examen;
+
+        P(avisarLlegada[i]);
+        for (j=1..20){
+            pop(fila[i], id);
+            enunciados[id]= generarEnunciado();
+            V(esperaEnunciado[id]);
+        } 
+        for (j=1..20){
+            P(avisarEntrega[i]);
+            P(mutexExamenes[i]);
+            pop(filaE[i], (id, examen));
+            V(mutexExamenes[i]);
+            nota= corregir(examen);
+            notas[id]= nota;
+            V(esperaNota[id]);
+        }
+    }
+```
  25. Simular la atención de una salita médica para vacunar contra el covid. Hay una enfermera encargada de vacunar 30 pacientes, cada paciente tiene un turno asignado. La enfermera atiende a los pacientes de acuerdo al turno que cada uno tiene asignado. Cada paciente al llegar espera a que sea su turno y se dirige al consultorio para que la enfermera lo vacune y luego se retira.
+```
+    sem esperarLlamado[30]= ([30] 0);
+    sem avisarSalida= 0;
+    sem ingresarConsultorio= 0;
+    sem esperaFin= 0;
 
+    process Paciente[i=1..30]{
+        int turno;
+        turno= obtenerTurno();
+        P(esperarLlamado[turno]);
+        V(ingresarConsultorio);
+        P(esperaFin);
+        V(avisarSalida);
+    }
+
+    process Enfermera{
+        for i=1..30{
+            V(esperarLlamado[i]);
+            P(ingresarConsultorio);
+            delay(...);
+            V(esperaFin);
+            P(avisarSalida);
+        }
+    }
+```
  26. Suponga un juego donde hay 30 competidores. Cuando los jugadores llegan avisan al encargado, una vez que están los 30, el encargado del jucgo les entrega un número aleatorio del 1 al 15 de tal manera que dos competidores tendrán el mismo número (Suponga que existe una función DarNumero() que devuelve en forma aleatoria un número del 1 al 15, el encargado no se guarda el numero que les asigna a los competidores). Una vez que ya se entregaron los 30 números, los competidores buscarán concurrentemente su compañero que tenga el mismo número (tenga en cuenta que pueden empezar a buscar cuando todos los competidores tengan un número ; Además la búsqueda de un jugador no interfiere con la búsqueda de otros que tengan distinto número). Cuando los competidores SE encuentran permanecen en una sala durante 15 minutos y dejan de jugar, Luego cada uno de los competidores avisa al encargado que terminó de jugar y espera que su compañero (el que tenía el mismo número) también avisa que finalizó para luego irse ambos, el encordado cuando llega el segundo competidor les devuelve a ambos el resultado que obtuvieron que es el orden en el que se van. (Los primeros en irse, tendrán como resultado 1, los últimos 15). Para modelizar el tiempo utilice la función Delay(x) que produce un retardo de x minutos.
+```
 
+```
  27. En una estación de trenes: existen P personas que deben realizar una carga de su tarjeta SUBE en la terminal disponible. La terminal es utilizada en forma exhaustiva por cada persona de acuerdo con el orden de llegada. Implemente una solución utilizando únicamente procesos Persona. La función usarTerminal() le permite cargar la SUBE en la terminal disponible.
     *Solución:* `Parciales/Soluciones años anteriores/PConcu-2023---Soluciones-parcial-MC.pdf` (parcial MC 10-10-23, ej. 1 inciso a, pág. 1)
+```
+    boolean libre= true;
+    queue fila;
+    sem mutexFila= 1;
+    sem espera[P]= ([P] 0);
 
+    process Persona[i=1..P]{
+        int aux;
+        P(mutexFila);
+        if (libre){
+            libre= false;
+            V(mutexFila);
+        } else {
+            push(fila, i);
+            V(mutexFila);
+            P(espera[i]);
+        }
+        UsarTerminal();
+        P(mutexFila);
+        if (not empty(fila)){
+            pop(fila, aux);
+            V(espera[aux]);
+        } else {
+            libre= true;
+        }
+        V(mutexFila);
+    }
+```
  28. Para un experimento se tiene una red con 15 controladores de temperatura y dos módulos centrales. Los controladores cada cierto tiempo toman la temperatura mediante la función medir() y la envía para que alguna de las centrales le indique qué debe hacer (número de 1 a 10) y luego realiza esa acción mediante la función actuar(). Las centrales atienden los pedidos de los controladores de acuerdo al orden de llegada, usando la función determinar() para determinar la acción que deberá hacer ese controlador (número 1 a 10). El tiempo que espera cada controlador para tomar nuevamente la temperatura empieza a contar después de haber ejecutado la función actuar().
+```
+    sem mutexTemperatura= 1;
+    queue temperaturas;
+    sem avisoAtencion= 0;
+    sem esperaRta[15]= ([15] 0);
+    rtas[15];
+
+    process Modulo[i=1..2]{
+        int rta, temp, id, accion;
+        while (true){
+            P(avisoAtencion);
+            P(mutexTemperatura);
+            pop(temperaturas, (id, temp));
+            V(mutexTemperatura);
+            accion= determinar(temp);
+            rtas[id]= accion;
+            V(esperaRta[id]);
+        }
+    }
+
+    process Controlador[i=1..15]{
+        int rta, temp;
+        while(true){
+            temp= medir();
+            P(mutexTemperatura);
+            push(temperaturas, (i, temp));
+            V(mutexTemperatura);
+            V(avisoAtencion);
+            P(esperaRta[i]);
+            rta= rtas[i];
+            actuar(rta);
+            delay(...);
+        }
+    }
+```
 
  29. En un restorán trabajan C cocineros y M mozos. De forma repetida, los cocineros preparan un plato y lo dejan listo en la bandeja de platos terminados, mientras que los mozos toman los platos de esta bandeja para repartirlos entre los comensales. Tanto los cocineros como los mozos trabajan de a un plato por vez. Modele el funcionamiento del restorán considerando que la bandeja de platos listos puede almacenar hasta P platos. No es necesario modelar a los comensales ni que los procesos terminen. NOTA: es el problema de productores/consumidores con tamaño de buffer limitado visto en la página 14 de la teoría 4.
     *Solución:* `Parciales/Soluciones años anteriores/PConcu-2022---Soluciones-parcial-fecha-2.pdf` (recuperatorio 2022, ej. 1, pág. 1)
+```
+    sem mutexPlatos= 1;
+    sem esperaPlato= 0;
+    queue platos;
+    sem lugares= P;
+
+    process Cocinero[i=1..C]{
+        text plato;
+
+        while(true){
+            plato= prepararPlato();
+            P(lugares);
+            P(mutexPlatos);
+            push(platos, plato);
+            V(mutexPlatos);
+            V(esperaPlato);
+        }
+    }
+
+    process Mozo[i=1..M]{
+        text plato;
+        
+        while(true){
+            P(esperaPlato);
+            P(mutexPlatos);
+            pop(platos, plato);
+            V(mutexPlatos);
+            V(lugares);                     // libera el lugar apenas saca el plato
+            entregar(plato);
+        }
+    }
+
+```
 
  30. En una estación de trenes, asisten P personas que deben realizar una carga de su tarjeta SUBE. Hay T terminales disponibles. Las personas realizan una única fila (de acuerdo con el orden de llegada) y la carga la realizan en la primera terminal que se libera. Sólo deben emplearse procesos Persona. Nota: la función UsarTerminal(t) le permite cargar la SUBE en la terminal t. (Es el inciso b del ejercicio de la SUBE: el inciso a es el 15/27 con una sola terminal).
     *Solución:* `Parciales/Soluciones años anteriores/PConcu-2023---Soluciones-parcial-MC.pdf` (parcial MC 10-10-23, ej. 1 inciso b, págs. 1-2)
+```
+    sem mutexFila= 1;
+    sem mutexTerminales= 1;
+    int cantLibre= T;
+    queue fila;
+    queue terminales= (1, 2, 3,..., T);
+    sem esperaTurno[P]= ([P] 0);
+
+    process Persona[i=1..P]{
+        int asignada, sig;
+
+        P(mutexFila);
+        if (cantLibre == 0){
+            push(fila, i);
+            V(mutexFila);
+            P(esperaTurno[i]);
+        } else {
+            cantLibre--;                    // reserva la terminal en el mismo momento en que chequea
+            V(mutexFila);
+        }
+        P(mutexTerminales);
+        pop(terminales, asignada);
+        V(mutexTerminales);
+        UsarTerminal(asignada);
+        P(mutexTerminales);
+        push(terminales, asignada);
+        V(mutexTerminales);
+        P(mutexFila);
+        if (not empty(fila)){
+            pop(fila, sig);
+            V(esperaTurno[sig]);            // le pasa la reserva, cantLibre no cambia
+        } else {
+            cantLibre++;
+        }
+        V(mutexFila);
+    }
+```
 
  31. Un sistema debe validar un conjunto de 10000 transacciones que se encuentran disponibles en una estructura de datos. Para ello, el sistema dispone de 7 workers, los cuales trabajan colaborativamente validando de a 1 transacción por vez cada uno. Cada validación puede tomar un tiempo diferente y para realizarla los workers disponen de la función Validar(t), la cual retorna como resultado un número entero entre 0 al 9. Al finalizar el procesamiento, el último worker en terminar debe informar la cantidad de transacciones por cada resultado de la función de validación. Nota: maximizar la concurrencia.
     *Solución:* `Parciales/Soluciones años anteriores/PConcu-2023---Soluciones-parcial-2.pdf` (parcial 4-12-23, ej. 1, pág. 1)
+```
+    sem mutexNros= 1;
+    sem mutexRtdos[10]= ([10] 1);
+    int rtdos[10]= ([10] 0);
+    queue transacciones;                    // contiene las 10000 transacciones
+    sem mutexWorkers= 1;
+    int cantTerminaron= 0;
 
+    process Worker[i=1..7]{
+        int t, rtdo;
+        boolean seguir= true;
+
+        while (seguir){
+            P(mutexNros);
+            if (empty(transacciones)){
+                seguir= false;
+            } else {
+                pop(transacciones, t);
+            }
+            V(mutexNros);
+            if (seguir){                    // solo procesa si sacó una transacción
+                rtdo= Validar(t);
+                P(mutexRtdos[rtdo]);
+                rtdos[rtdo]++;
+                V(mutexRtdos[rtdo]);
+            }
+        }
+        P(mutexWorkers);
+        cantTerminaron++;
+        if (cantTerminaron == 7){
+            for j=0..9{
+                print(j, rtdos[j]);
+            }
+        }
+        V(mutexWorkers);
+    }
+```
  32. Se debe simular el procesamiento de un sistema clasificador de 365 datasets meteorológicos. Todos los datasets se encuentran ya cargados en una estructura de datos. Para procesarla, el sistema dispone de 5 workers que trabajan colaborativamente procesando los datasets de a uno por vez. Cada procesamiento puede tomar un tiempo diferente y para realizarla los workers disponen de la función Procesar(d), la cual retorna como resultado un booleano que indica si los datos corresponden a clima tropical (true) o no (false). De acuerdo con el resultado, cada worker inserta el dataset en una cola de "tropicales" o de "no-tropicales". Nota: maximizar concurrencia.
     *Solución:* `Parciales/Soluciones años anteriores/PConcu-2025---Soluciones-parcial-MC1.pdf` (parcial MC1 6-10-25 (tema 1), ej. 1, pág. 1)
-
  33. En un taller de impresión 3D hay N clientes que solicitan piezas para ser impresas y esperan el resultado para poder retirarlas. El taller cuenta con una impresora 3D que fabrica las piezas en el orden de llegada de los pedidos. Una vez que le entregan la pieza, el cliente debe informar en pantalla si cumplió lo solicitado. Nota: la función ImprimirPieza(p) imprime la pieza en cuestión; la función ObtenerPedido(id) retorna el pedido de pieza para el cliente id; VerificarPieza(p) retorna true si el pedido p cumple lo solicitado o false en caso contrario.
     *Solución:* `Parciales/Soluciones años anteriores/PConcu-2025---Soluciones-parcial-MC1.pdf` (parcial MC1 6-10-25 (tema 1), ej. 2, pág. 2)
 
