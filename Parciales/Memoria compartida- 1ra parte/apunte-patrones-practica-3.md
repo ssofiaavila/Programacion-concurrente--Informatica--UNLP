@@ -34,6 +34,17 @@ Del enunciado de Práctica 3 — cualquier solución que las viole está mal aun
 - "más de un servidor/consumidor compitiendo por la misma cola" → Patrón 6 + **Patrón 7: recheck de condición con `while`**
 - "todos los procesos deben terminar" → cortar con un `for` de cantidad fija de iteraciones, igual que en semáforos → nunca un `while(true)` sin salida.
 
+Agregados a partir de los parciales viejos (`resolucion-enunciados-viejos-memoria-compartida.md`, sección Monitores):
+
+- "el cliente envía y **espera** la respuesta / el comprobante / la nota" → **Patrón 8: avisar y esperar en la misma llamada**
+- "uno a la vez, por orden de llegada (o por edad)", "usando solo procesos Persona" → **Patrón 9: pasar el testigo con cola + `cond` privada**
+- "prioridad a los mayores de 60 / a las ambulancias" (por grupo, no por valor) → **Patrón 9b: dos colas**
+- "atiende según el turno asignado (1..N)" → **Patrón 10: turno conocido**
+- "llama al paciente, este se sienta, lo vacuna y se retira" → **Patrón 11: llamar, esperar que se siente, atender, avisar fin**
+- "un empleado/autoridad da paso de a uno" → **Patrón 12: admin que da paso y espera la salida**
+- "presentan de a uno en orden de llegada y al final se retiran todos" → **Patrón 13: pasar la palabra en cadena**
+- "hay K puestos/estaciones/mesas, cada uno con su empleado" → **Patrón 14: arreglo de monitores**
+
 ## Patrones (esqueleto mínimo)
 
 ### 1. Mutex implícito puro
@@ -234,6 +245,144 @@ Con un solo servidor, `if (empty(pedidos)) wait(hayPedido);` alcanza. Apenas hay
 
 Regla general (vale para cualquier monitor, no solo este ejemplo): **si más de un proceso puede competir por la misma condición al volver de un `wait`, siempre `while`.** Con `if` asumís que nada cambió entre que te despertaron y que te tocó ejecutar — válido solo cuando hay un único posible consumidor de esa señal.
 
+Consejo práctico: aunque haya un solo consumidor, escribí `while` igual. Nunca está mal y te ahorra pensar si el `if` alcanza.
+
+## Patrones que aparecieron en los parciales viejos
+
+### 8. Avisar y esperar en la misma llamada (la regla anti señal perdida)
+La trampa más común: el cliente avisa en un procedure, **sale del monitor** y recién después llama a otro procedure para hacer `wait`. Si el servidor hace `signal` en ese medio, la señal se pierde.
+```
+// MAL: dos llamadas separadas
+Puesto.avisarIngreso();          // signal al empleado y sale
+Puesto.retirarse();              // wait(fin): ¡el signal pudo haber llegado antes!
+
+// BIEN: una sola llamada
+Procedure sentarse()
+{ llegoPaciente = true;
+  signal(esperarIngreso);
+  wait(avisoFin);                // ya está esperando cuando el empleado lo vea llegado
+}
+```
+Funciona porque marcar el flag y hacer `wait` pasan **atómicamente** dentro del mismo procedure: cuando el otro ve `llegoPaciente == true`, el cliente ya está dormido en `avisoFin`. Lo mismo vale del lado del servidor: "dar paso y esperar la salida" en la misma llamada (Patrón 12). Ver ejercicios 2, 5, 6, 7 y 11.
+
+Si el que despierta lo hace en un procedure distinto y no hay garantía de orden, sumá un flag (`listo[id]`, `terminaron`) y esperá con `while (not flag) wait(...)`.
+
+### 9. Pasar el testigo con cola + `cond` privada
+Es la versión con cola explícita del Patrón 2 (en vez del contador `esperando`), y la que más se usó en los parciales porque permite cambiar el orden fácil:
+```
+Monitor Recurso {
+  boolean libre = true;
+  queue fila;
+  cond espera[N];
+
+  Procedure entrar(int id)
+  { if (not libre) { push(fila, id); wait(espera[id]); }
+    else libre = false;
+  }
+
+  Procedure salir()
+  { int aux;
+    if (not empty(fila)) { pop(fila, aux); signal(espera[aux]); }   // libre sigue en false
+    else libre = true;
+  }
+}
+```
+- Acá alcanza con `if`, porque cada `cond` es de un solo proceso y nadie se cuela: `libre` nunca pasa a `true` mientras haya fila.
+- **No te olvides el `signal` después del `pop`** (ej. 12 y 16), ni de despertar a `aux` y no a otro índice (ej. 17).
+- Para "el de mayor edad": cambiás `push` por `insertarOrdenado(fila, id, edad)` (ej. 16, 17, 18).
+
+### 9b. Prioridad por grupo: dos colas
+"Prioridad a los mayores de 60" **no es** ordenar por edad: uno de 70 no tiene que pasar antes que uno de 65 que llegó primero.
+```
+Procedure entrar(int id, int edad)
+{ if (not libre) {
+    if (edad > 60) push(filaMayores, id); else push(filaResto, id);
+    wait(espera[id]);
+  } else libre = false;
+}
+
+Procedure salir()
+{ int aux;
+  if (not empty(filaMayores)) { pop(filaMayores, aux); signal(espera[aux]); }
+  else if (not empty(filaResto)) { pop(filaResto, aux); signal(espera[aux]); }
+  else libre = true;
+}
+```
+(ej. 10b; también sirve para ambulancias/autos y para ancianos/embarazadas).
+
+### 10. Turno conocido
+No hay cola: un arreglo de llegados y el servidor recorre los turnos.
+```
+Monitor Sala {
+  boolean llego[N] = ([N] false);
+  cond esperaServidor, esperaFin[N];
+
+  Procedure llegar(int turno)
+  { llego[turno] = true; signal(esperaServidor); wait(esperaFin[turno]); }
+
+  Procedure esperarTurno(int t)
+  { while (not llego[t]) wait(esperaServidor); }   // while: lo despierta cualquiera que llega
+
+  Procedure terminar(int t)
+  { signal(esperaFin[t]); }
+}
+// servidor: for t = 1..N { Sala.esperarTurno(t); atender(); Sala.terminar(t); }
+```
+Diferencia con semáforos: allá el `V(llamado[t])` queda guardado aunque el paciente no haya llegado; acá hay que guardarlo vos en `llego[]` (ej. 2).
+
+### 11. Llamar, esperar que se siente, atender, avisar fin
+```
+Procedure llamar()                 // servidor
+{ while (empty(fila)) wait(hayCliente);
+  pop(fila, id); signal(esperaLlamado[id]); }
+
+Procedure sentarse()               // cliente: avisa y espera el fin en la misma llamada
+{ llego = true; signal(esperaSentado); wait(fin); }
+
+Procedure esperarSentado()         // servidor
+{ while (not llego) wait(esperaSentado);
+  llego = false; }                 // ¡resetear para el próximo!
+
+Procedure terminar()               // servidor
+{ signal(fin); }
+```
+`fin` y `llego` pueden ser simples (no arreglos) porque hay un solo cliente a la vez con el servidor (ej. 5 y 8).
+
+### 12. Admin que da paso y espera la salida
+```
+Procedure darPaso()                // autoridad / seguridad
+{ while (empty(fila)) wait(hayAlguien);
+  pop(fila, id); signal(turno[id]);
+  while (not salio) wait(avisoSalida);
+  salio = false; }
+
+Procedure salir()                  // cliente, después de usar
+{ salio = true; signal(avisoSalida); }
+```
+El cliente vuelve a entrar al monitor recién después de usar el recurso, así que el admin ya está esperando. Igual, el flag `salio` lo hace seguro sin depender de los tiempos (ej. 13 y 18).
+
+### 13. Pasar la palabra en cadena + retiro conjunto
+Cada uno, al terminar, despierta al siguiente y espera en la **misma** llamada. El último, como no tiene a quién pasarle, despierta a todos:
+```
+Procedure terminarPresentacion()
+{ if (not empty(fila)) { pop(fila, sig); signal(turno[sig]); wait(retirarse); }
+  else { terminaron = true; signal_all(retirarse); } }
+```
+Y el que arranca la cadena (el coordinador) también espera con `while (not terminaron) wait(retirarse)` en la misma llamada en la que le da la palabra al primero (ej. 6).
+
+### 14. Arreglo de monitores (uno por puesto)
+`Monitor Puesto[p = 1..K]` y cada proceso llama `Puesto[miPuesto].proc(...)`. Con esto, los puestos trabajan en paralelo sin bloquearse entre sí, que es lo que pide "maximizar la concurrencia" (ej. 5, 7, 8, 9, 11).
+- El servidor usa **su propio índice** para elegir el monitor (`Puesto[e]`). Nunca lo pises con el `for` ni con un parámetro (ej. 5, 8, 9).
+
+### 15. Barrera de dos fases con resultado
+```
+Procedure terminar(int mio, out int total)
+{ cantTerminaron++; suma = suma + mio;
+  if (cantTerminaron == K) signal_all(fin); else wait(fin);
+  total = suma; }
+```
+Usá **contadores separados** para cada barrera (`cantLlegados`, `cantTerminaron`) y marcá con `out` lo que se devuelve (ej. 14).
+
 ## Checklist antes de escribir código
 
 1. **¿Ya me da el monitor la exclusión mutua que necesito?** Si el enunciado solo pide "uso exclusivo sin más", no agregues mutex ni variable condición de más (Patrón 1) — no hace falta simular nada.
@@ -257,6 +406,32 @@ Esta lista se va a ir completando a medida que corrijamos ejercicios tuyos. Por 
 - Resolver el trabajo pesado ("AnalizarSec", "Fotocopiar", etc.) dentro del monitor en vez de en el proceso — bloquea a todos los demás mientras tanto.
 - Intentar usar `empty(cv)` o contar procesos dormidos en una variable condition — prohibido explícitamente por la cátedra.
 - Olvidarse de resetear un flag de estado (`listo = false`) después de usarlo, dejando el monitor en un estado que rompe la próxima interacción.
+
+### Los que aparecieron en los parciales viejos
+
+**Los que traban todo:**
+- Hacer `wait` sin chequear ninguna variable (`wait(avisarTurno)` a secas): si el `signal` llegó antes, se perdió (ej. 2).
+- Avisar en un procedure y esperar en otro: la señal puede llegar en el medio (Patrón 8; ej. 5 y 6).
+- `if (vacía) wait; else { pop; signal; }`: cuando lo despiertan sale sin hacer el `pop` (ej. 5). El `pop` va **después** del `while`, no en un `else`.
+- `pop` sin el `signal` al que sacaste, o `signal(espera[i])` con un índice que no es `aux` (ej. 12, 16, 17).
+- Olvidarse el `wait` después de encolarse: entra aunque esté ocupado (ej. 10).
+- Inicializar mal una bandera o no resetearla (`salioCamion`, `llegoPaciente`): a partir del segundo, el servidor no espera (ej. 5 y 8).
+
+**Los que dan un resultado incorrecto:**
+- Usar una cola FIFO cuando el enunciado pide atender por turno o por edad (ej. 2).
+- Ordenar por edad cuando la prioridad es por grupo (ej. 10b).
+- Un parámetro que tiene que devolver algo y no está marcado como `out` (`total`, `id`, la respuesta) (ej. 7, 9, 14).
+- Pisar el índice del proceso con el `for` o con un parámetro: `Empleado[i]` con `for i=1..25` termina llamando a `Puesto[i]` equivocado (ej. 5, 8, 9).
+- El trabajo pesado (`Vacunar`, `resolver`, `verificar`) adentro del monitor: frena a todos los demás.
+
+**Los de forma:**
+- `process` adentro del monitor: ahí van `procedure`. Afuera van `process` (ej. 2, 3, 4, 10).
+- Sintaxis de ADA mezclada: `id: integer`, `if (cant = 20)`, `consulta: c`. En monitores es `int id`, `==` y `=` (ej. 6, 7 y casi todos).
+- `cond[30] x` → `cond x[30];`, y `empty fila` → `empty(fila)`.
+- Arreglos de `cond` chicos: si indexás por id de proceso, el tamaño es la cantidad de procesos (`[200]`, no `[20]`) (ej. 5 y 8).
+- Llamar a un procedure con un nombre distinto al declarado (`enviarConsulta` vs `generarConsulta`, `avisarPasar` vs `ingresaCliente`).
+- Faltan declarar las `cond` y colas que se usan (`avisarDisponible`, `avisoRetiro`, `fila`).
+- Tiempos del enunciado: `delay(10 min)`, no números inventados (ej. 6).
 
 ## Semáforos vs Monitores: diferencias que importan para el parcial
 
