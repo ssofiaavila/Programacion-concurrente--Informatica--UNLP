@@ -1620,21 +1620,273 @@ b. Por orden de llegada, con prioridad a los mayores de 60
 
  12. En un comedor estudiantil hay un horno microondas que debe ser usado por E estudiantes de acuerdo con el orden de llegada. Cuando el estudiante accede al horno, lo usa y luego se retira para dejar al siguiente. Nota: cada Estudiante usa sólo una vez el horno; los únicos procesos que se pueden usar son los "estudiantes".
     *Solución:* `Parciales/Soluciones años anteriores/PConcu-2022---Soluciones-parcial-fecha-3.pdf` (parcial 13-12-22, ej. 2, pág. 2)
+```
+    Monitor Microondas{
+        boolean libre= true;
+        queue fila;
+        cond espera[E];
 
+        procedure utilizar(int id){
+            if (not libre){
+                push(fila, id);
+                wait(espera[id]);
+            } else {
+                libre= false;
+            }
+        }
+
+        procedure salir(){
+            int aux;
+            if (not empty(fila)){
+                pop(fila, aux);
+                signal(espera[aux]);        // le pasa el horno al siguiente, libre sigue en false
+            } else {
+                libre= true;
+            }
+        }
+    }
+
+    process Estudiante[i=1..E]{
+        Microondas.utilizar(i);
+        usarHorno();
+        Microondas.salir();
+    }
+```
  13. En una elección estudiantil, se utiliza una máquina para voto electrónico. Existen N Personas que votan y una Autoridad de Mesa que les da acceso a la máquina de acuerdo con el orden de llegada, aunque ancianos y embarazadas tienen prioridad sobre el resto. La máquina de voto sólo puede ser usada por una persona a la vez. Nota: la función Votar() permite usar la máquina.
     *Solución:* `Parciales/Soluciones años anteriores/PConcu-2023---Soluciones-parcial-MC.pdf` (parcial MC 10-10-23, ej. 2, pág. 3)
+```
+    Monitor Mesa{
+        queue fila;                         // ancianos y embarazadas primero; dentro de cada grupo, por orden de llegada
+        cond avisoLlegada;
+        cond esperaPaso[N];
+        cond esperaSalida;
 
+        procedure avisarLlegada(int id, boolean tienePrioridad){
+            insertarPrioridad(fila, id, tienePrioridad);
+            signal(avisoLlegada);
+            wait(esperaPaso[id]);
+        }
+
+        procedure darPaso(){
+            int aux;
+            while (empty(fila)) wait(avisoLlegada);
+            pop(fila, aux);
+            signal(esperaPaso[aux]);
+            wait(esperaSalida);             // espera la salida en la misma llamada: el aviso no se pierde
+        }
+
+        procedure avisarSalida(){
+            signal(esperaSalida);
+        }
+    }
+
+    process Persona[i=1..N]{
+        boolean tienePrioridad;
+
+        tienePrioridad= obtenerPrioridad();
+        Mesa.avisarLlegada(i, tienePrioridad);
+        Votar();
+        Mesa.avisarSalida();
+    }
+
+    process Autoridad{
+        for j=1..N{
+            Mesa.darPaso();
+        }
+    }
+```
  14. En una empresa trabajan 20 vendedores ambulantes que forman 5 equipos de 4 personas cada uno (cada vendedor conoce previamente a que equipo pertenece). Cada equipo se encarga de vender un producto diferente. Las personas de un equipo se deben juntar antes de comenzar a trabajar. Luego cada integrante del equipo trabaja independientemente del resto vendiendo ejemplares del producto correspondiente. Al terminar cada integrante del grupo debe conocer la cantidad de ejemplares vendidos por el grupo. Nota: maximizar la concurrencia.
     *Solución:* `Parciales/Soluciones años anteriores/PConcu-2023---Soluciones-parcial-2.pdf` (parcial 4-12-23, ej. 2, pág. 2)
+```
+    Monitor Equipo[e=1..5]{
+        int cantLlegados= 0, cantTerminaron= 0, cant= 0;
+        cond esperaInicio;
+        cond avisoFin;
+
+        procedure avisarLlegada(){
+            cantLlegados++;
+            if (cantLlegados == 4){
+                signal_all(esperaInicio);   // el último despierta a todo el equipo
+            } else {
+                wait(esperaInicio);
+            }
+        }
+
+        procedure informarVendidos(int cantVendida, out int total){
+            cantTerminaron++;
+            cant= cant + cantVendida;
+            if (cantTerminaron == 4){
+                signal_all(avisoFin);
+            } else {
+                wait(avisoFin);
+            }
+            total= cant;
+        }
+    }
+
+    process Vendedor[i=1..20]{
+        int nroE, cantVendida, total;
+
+        nroE= obtenerNroEquipo();
+        Equipo[nroE].avisarLlegada();
+        cantVendida= vender();              // fuera del monitor: maximiza la concurrencia
+        Equipo[nroE].informarVendidos(cantVendida, total);
+    }
+```
 
  15. En una montaña hay 30 escaladores que en una parte de la subida deben utilizar un único paso de a uno a la vez y de acuerdo al orden de llegada al mismo. Nota: sólo se pueden utilizar procesos que representen a los escaladores; cada escalador usa sólo una vez el paso.
     *Solución:* `Parciales/Soluciones años anteriores/PConcu-2023---Soluciones-parcial-3.pdf` (parcial 18-12-23, ej. 2, pág. 2)
+```
+    Monitor Paso{
+        boolean libre= true;
+        queue fila;
+        cond esperaPaso[30];
 
+        procedure ingresar(int id){
+            if (not libre){
+                push(fila, id);
+                wait(esperaPaso[id]);
+            } else {
+                libre= false;
+            }
+        }
+
+        procedure salir(){
+            int aux;
+            if (not empty(fila)){
+                pop(fila, aux);
+                signal(esperaPaso[aux]);
+            } else {
+                libre= true;
+            }
+        }
+    }
+
+    process Escalador[i=1..30]{
+        Paso.ingresar(i);
+        cruzarPaso();
+        Paso.salir();
+    }
+```
  16. En un evento hay 50 participantes que quieren tomarse fotos en una cabina fotográfica. La cabina puede ser usada por una persona a la vez, siguiendo el orden de llegada, pero dando prioridad a las personas de mayor edad (cuando la cabina está libre la debe usar la persona de mayor edad entre las que estén esperando para usarla). Cada participante se toma una única foto y luego se retira. Nota: solo se pueden utilizar procesos que representen a los participantes. La función obtenerEdad() retorna la edad de la persona; la función TomarFoto() simula el uso de la cabina.
     *Solución:* `Parciales/Soluciones años anteriores/PConcu-2025---Soluciones-parcial-MC1.pdf` (parcial MC1 6-10-25 (tema 1), ej. 3, pág. 3)
+```
+    Monitor Cabina{
+        boolean libre= true;
+        queue fila;                         // ordenada por edad, de mayor a menor
+        cond esperaTurno[50];
+
+        procedure avisarLlegada(int id, int edad){
+            if (not libre){
+                insertarOrdenado(fila, id, edad);
+                wait(esperaTurno[id]);
+            } else {
+                libre= false;
+            }
+        }
+
+        procedure avisarSalida(){
+            int aux;
+            if (not empty(fila)){
+                pop(fila, aux);             // el de mayor edad en este momento
+                signal(esperaTurno[aux]);
+            } else {
+                libre= true;
+            }
+        }
+    }
+
+    process Participante[i=1..50]{
+        int edad;
+
+        edad= obtenerEdad();
+        Cabina.avisarLlegada(i, edad);
+        TomarFoto();
+        Cabina.avisarSalida();
+    }
+```
 
  17. En un parque natural hay 80 excursionistas que, en una parte del recorrido, deben cruzar un puente angosto que solo permite el paso de una persona a la vez. Los excursionistas cruzan siguiendo el orden de llegada pero dando prioridad a las personas de mayor edad (cuando el puente está libre, lo debe usar la persona de mayor edad entre las que estén esperando para usarlo). Cada excursionista cruza el puente una sola vez durante la excursión. Nota: solo se pueden utilizar procesos que representen a los excursionistas; la función obtenerEdad() retorna la edad de la persona; la función CruzarPuente() simula el cruce.
     *Solución:* `Parciales/Soluciones años anteriores/PConcu-2025---Soluciones-parcial-MC1.pdf` (parcial MC1 6-10-25 (tema 2), ej. 3, pág. 6)
+```
+    Monitor Puente{
+        boolean libre= true;
+        queue fila;                         // ordenada por edad, de mayor a menor
+        cond espera[80];
+
+        procedure ingresar(int id, int edad){
+            if (not libre){
+                insertarOrdenado(fila, id, edad);
+                wait(espera[id]);
+            } else {
+                libre= false;
+            }
+        }
+
+        procedure salir(){
+            int aux;
+            if (not empty(fila)){
+                pop(fila, aux);
+                signal(espera[aux]);
+            } else {
+                libre= true;
+            }
+        }
+    }
+
+    process Excursionista[i=1..80]{
+        int edad;
+
+        edad= obtenerEdad();
+        Puente.ingresar(i, edad);
+        CruzarPuente();
+        Puente.salir();
+    }
+```
 
  18. En un banco se utiliza un cajero automático para realizar operaciones bancarias. Existen N Clientes que deben usarlo y un Empleado de seguridad que administra el acceso de acuerdo con el orden dado por la edad (cuando el cajero está libre, deja pasar al de mayor edad de entre los que están esperando por entrar). El cajero automático solo puede ser usado por una persona a la vez. Implemente una solución al problema utilizando procesos para representar a los Clientes y al Empleado. Notas: existe la función UsarCajero() que representa el uso del cajero; cada cliente conoce su edad mediante la función obtenerEdad().
     *Solución:* `Parciales/Soluciones años anteriores/PConcu-2025---Soluciones-parcial-MC2.pdf` (parcial MC2 1-12-25, ej. 2, pág. 2)
+```
+    Monitor Banco{
+        queue fila;                         // ordenada por edad, de mayor a menor
+        cond avisoLlegada;
+        cond turno[N];
+        cond avisoSalida;
+        boolean salio= false;
+
+        procedure avisarLlegada(int id, int edad){
+            insertarOrdenado(fila, id, edad);
+            signal(avisoLlegada);
+            wait(turno[id]);
+        }
+
+        procedure pasarSiguiente(){
+            int aux;
+            while (empty(fila)) wait(avisoLlegada);
+            pop(fila, aux);
+            signal(turno[aux]);
+            while (not salio) wait(avisoSalida);
+            salio= false;                   // queda listo para el próximo cliente
+        }
+
+        procedure avisarSalida(){
+            salio= true;
+            signal(avisoSalida);
+        }
+    }
+
+    process Cliente[i=1..N]{
+        int edad;
+
+        edad= obtenerEdad();
+        Banco.avisarLlegada(i, edad);
+        UsarCajero();
+        Banco.avisarSalida();
+    }
+
+    process Seguridad{
+        for j=1..N{
+            Banco.pasarSiguiente();
+        }
+    }
+```
