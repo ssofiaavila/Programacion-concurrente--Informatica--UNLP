@@ -1,6 +1,6 @@
-# Parcial 1 - 2da fecha - Memoria compartida (30/11/2026)
+# Parcial 1 - 2da fecha (recuperatorio) - Memoria compartida (30/11/2026)
 
-> Enunciados transcriptos de la hoja del parcial. Foto original: `parciales-2da-fecha-2026-enunciados.png` (en la misma carpeta; incluye también la 2da fecha de memoria distribuida).
+> Nota: enunciado oficial, transcripto directamente de la hoja del recuperatorio. Foto original: `parciales-2da-fecha-2026-enunciados.png` (en la misma carpeta; incluye también la 2da fecha de memoria distribuida).
 
 ## 1) Semáforos
 

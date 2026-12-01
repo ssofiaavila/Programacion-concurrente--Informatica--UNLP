@@ -1,8 +1,8 @@
-# Parcial 2 - 2da fecha - Memoria distribuida (30/11/2026)
+# Parcial 2 - 2da fecha (recuperatorio) - Memoria distribuida (30/11/2026)
 
-> Enunciados transcriptos de la hoja del parcial. Foto original: `Parciales/Memoria compartida- 1ra parte/parciales-2da-fecha-2026-enunciados.png`.
+> Nota: enunciado oficial, transcripto directamente de la hoja del recuperatorio. Foto original: `Parciales/Memoria compartida- 1ra parte/parciales-2da-fecha-2026-enunciados.png`.
 
-## 1) PMS
+## 1) Pasaje de Mensajes Sincrónicos (PMS)
 
 Resolver con **PASAJE DE MENSAJES SINCRÓNICOS (PMS)** el siguiente problema. Existe *un servidor* que resuelve pedidos de análisis de similitud de secuencias de ADN de *C clientes* diferentes. Cada cliente realiza UN único pedido enviando las 2 secuencias a comparar. El servidor atiende los pedidos de acuerdo con el orden en que se hicieron, devolviendo el resultado (un número que indica el grado de similitud de las 2 secuencias). **Nota:** suponga que existe una función `Analizar(sec1, sec2)` que retorna un entero con el resultado del análisis; todos los procesos deben terminar.
 
