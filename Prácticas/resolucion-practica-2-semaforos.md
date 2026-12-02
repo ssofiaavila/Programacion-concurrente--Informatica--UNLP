@@ -6,23 +6,123 @@
 Existen N personas que deben ser chequeadas por un detector de metales antes de poder ingresar al avión.
 - a. Analice el problema y defina qué procesos, recursos y semáforos/sincronizaciones serán necesarios/convenientes para resolverlo.
 - b. Implemente una solución que modele el acceso de las personas a un detector (es decir, si el detector está libre la persona lo puede utilizar; en caso contrario, debe esperar).
+```
+    sem mutexDetector= 1;
+    process Persona [i=1..N]{
+        P(mutexDetector);
+        UsarDetector();
+        V(mutexDetector);
+    }
+```
 - c. Modifique su solución para el caso que haya tres detectores.
-- d. Modifique la solución anterior para el caso en que cada persona pueda pasar más de una vez, siendo aleatoria esa cantidad de veces.
+```
+    sem detectores= 3;
 
-*Solución propia:*
+    process Persona[i=1..N]{
+        P(detectores);
+        UsarDetector();
+        V(detectores);
+    }
+```
+
+- d. Modifique la solución anterior para el caso en que cada persona pueda pasar más de una vez, siendo aleatoria esa cantidad de veces.
+```
+    sem detectores= 3;
+
+    process Persona[i=1..N]{
+        int cantPaso= obtenerCantidad();
+
+        for j=1.. cantPaso {
+            P(detectores);
+            UsarDetector();
+            V(detectores);
+        }
+    }
+```
 
 ## 2.
 Un sistema de control cuenta con 4 procesos que realizan chequeos en forma colaborativa. Para ello, reciben el historial de fallos del día anterior (por simplicidad, de tamaño N). De cada fallo, se conoce su número de identificación (ID) y su nivel de gravedad (0=bajo, 1=intermedio, 2=alto, 3=crítico). Resuelva considerando las siguientes situaciones:
-- a) Se debe imprimir en pantalla los ID de todos los errores críticos (no importa el orden).
-- b) Se debe calcular la cantidad de fallos por nivel de gravedad, debiendo quedar los resultados en un vector global.
-- c) Ídem b) pero cada proceso debe ocuparse de contar los fallos de un nivel de gravedad determinado.
+- a. Se debe imprimir en pantalla los ID de todos los errores críticos (no importa el orden).
+```
+    sem mutexCola= 1;
+    queue historial;
+    process Chequeo[i=1..4]{
+        int ID, gravedad;
 
-*Solución propia:*
+        P(mutexCola);
+        while (not empty historial){
+            pop(historial, (ID, gravedad));
+            V(mutexCola);
+            informar(ID, gravedad);
+            P(mutexCola);
+        }
+        V(mutexCola);
+    }
+```
+- b. Se debe calcular la cantidad de fallos por nivel de gravedad, debiendo quedar los resultados en un vector global.
+```
+    sem mutexCola= 1;
+    queue historial= ([N]);
+    sem mutexVector[4]= ([4] 1);
+    vector [4]= ([4] 0);
+    process Chequeo[i=1..4]{
+        int ID, gravedad;
+        
+        P(mutexCola);
+        while (not empty historial){
+            pop(historial, (ID, gravedad));
+            V(mutexCola);
+            P(mutexVector[gravedad]);
+            vector[gravedad]++;
+            V(mutexVector[gravedad]);
+            P(mutexCola);
+        }
+        V(mutexCola);
+    }
+    
+```
+- c. Ídem b. pero cada proceso debe ocuparse de contar los fallos de un nivel de gravedad determinado.
+```
+    historial[N]= ...;      // arreglo de (ID, gravedad), solo lectura
+    int vector[0..3]= ([4] 0);
+
+    process Chequeo[i=0..3]{
+        int cant= 0;
+
+        for j= 1..N {
+            if (historial[j].gravedad == i)
+                cant++;
+        }
+        vector[i]= cant;
+    }
+```
+No hacen falta semáforos:
+- Cada proceso tiene que mirar **todos** los fallos para encontrar los de su nivel. Por eso no se reparte una cola (si uno hiciera `pop`, los demás no verían ese fallo): todos recorren el mismo arreglo y solo lo leen. Las lecturas concurrentes no generan interferencia.
+- Cada proceso escribe únicamente su posición `vector[i]`, así que no hay dos procesos escribiendo la misma variable.
+- Cuenta en una variable local y escribe el resultado una sola vez al final, sin tocar la variable compartida en cada iteración.
 
 ## 3.
 Un sistema operativo mantiene 5 instancias de un recurso almacenadas en una cola. Además, existen P procesos que necesitan usar una instancia del recurso. Para eso, deben sacar la instancia de la cola antes de usarla. Una vez usada, la instancia debe ser encolada nuevamente para su reúso.
+```
+    sem disponibles= 5;     // cuántas instancias hay en la cola
+    sem mutexCola= 1;       // exclusión mutua sobre la cola
+    queue recursos= (1, 2, 3, 4, 5);
 
-*Solución propia:*
+    process Proceso[i=1..P]{
+        int r;
+        P(disponibles);
+        P(mutexCola);
+        pop(recursos, r);
+        V(mutexCola);
+        UsarRecurso(r);
+        P(mutexCola);
+        push(recursos, r);
+        V(mutexCola);
+        V(disponibles);
+    }
+```
+- `disponibles` (contador en 5) limita a 5 los procesos que pueden tener una instancia a la vez y asegura que nadie haga `pop` con la cola vacía.
+- `mutexCola` (binario en 1) evita que dos procesos hagan `pop`/`push` sobre la cola al mismo tiempo.
 
 ## 4.
 Suponga que existe una BD que puede ser accedida por 6 usuarios como máximo al mismo tiempo. Además, los usuarios se clasifican como usuarios de prioridad alta y usuarios de prioridad baja. Por último, la BD tiene la siguiente restricción:
@@ -46,21 +146,206 @@ Process Usuario-Alta [I:1..L]::         Process Usuario-Baja [I:1..K]::
 }                                       }
 ```
 
-*Solución propia:*
+**Respuesta:** la solución es **correcta** (respeta los tres límites y no tiene deadlock), pero **no es la más adecuada**, por el orden de los `P`.
+
+Cada usuario toma primero un lugar de `total` y después espera su semáforo de prioridad. Si su prioridad está llena, se bloquea **ocupando un lugar de `total` sin usar la BD**.
+
+Ejemplo: hay 4 usuarios de alta usando la BD (`alta` = 0, `total` = 2). Llegan 2 usuarios de alta más: hacen `P(total)` (`total` = 0) y se bloquean en `P(alta)`. Ahora llega un usuario de baja y se bloquea en `P(total)`, aunque en la BD hay solo 4 usuarios y podría haber 6. Se desperdician lugares y se reduce la concurrencia.
+
+**Solución mejorada:** pedir primero el semáforo de la prioridad y después el total. Así, solo compite por `total` quien ya tiene permitido entrar según su prioridad:
+
+```
+Var
+    total: sem := 6;
+    alta: sem := 4;
+    baja: sem := 5;
+
+Process Usuario-Alta [I:1..L]::         Process Usuario-Baja [I:1..K]::
+{   P(alta);                            {   P(baja);
+    P(total);                               P(total);
+    //usa la BD                             //usa la BD
+    V(total);                               V(total);
+    V(alta);                                V(baja);
+}                                       }
+```
+Como todos los procesos piden los semáforos en el mismo orden (primero el de su prioridad, después `total`), sigue sin haber deadlock.
+
 
 ## 5.
 En una empresa de logística de paquetes existe una sala de contenedores donde se preparan las entregas. Cada contenedor puede almacenar un paquete y la sala cuenta con capacidad para N contenedores. Resuelva considerando las siguientes situaciones:
 - a) La empresa cuenta con 2 empleados: un empleado Preparador que se ocupa de preparar los paquetes y dejarlos en los contenedores; un empleado Entregador que se ocupa de tomar los paquetes de los contenedores y realizar las entregas. Tanto el Preparador como el Entregador trabajan de a un paquete por vez.
-- b) Modifique la solución a) para el caso en que haya P empleados Preparadores.
-- c) Modifique la solución a) para el caso en que haya E empleados Entregadores.
-- d) Modifique la solución a) para el caso en que haya P empleados Preparadores y E empleados Entregadores.
+```
+    queue paquetes;
+    sem capacidadContenedor= N;
+    sem mutexPaquetes= 1;
+    sem avisoEntrega= 0;
+    process Preparador {
+        text paquete;
 
-*Solución propia:*
+        while (true){
+            paquete= prepararPaquete();
+            P(capacidadContenedor);
+            P(mutexPaquetes);
+            push(paquetes, paquete);
+            V(mutexPaquetes);
+            V(avisoEntrega);
+        }
+    }
+
+    process Entregador{
+        text paquete;
+
+        while(true){
+            P(avisoEntrega);
+            P(mutexPaquetes);
+            pop(paquetes, paquete);
+            V(mutexPaquetes);
+            V(capacidadContenedor);
+            entregarPaquete(paquete);
+        }
+    }
+```
+- b) Modifique la solución a) para el caso en que haya P empleados Preparadores.
+```
+    queue paquetes;
+    sem capacidadContenedor= N;
+    sem mutexPaquetes= 1;
+    sem avisoEntrega= 0;
+    process Preparador [i=1..P] {
+        text paquete;
+
+        while (true){
+            paquete= prepararPaquete();
+            P(capacidadContenedor);
+            P(mutexPaquetes);
+            push(paquetes, paquete);
+            V(mutexPaquetes);
+            V(avisoEntrega);
+        }
+    }
+
+    process Entregador{
+        text paquete;
+
+        while(true){
+            P(avisoEntrega);
+            P(mutexPaquetes);
+            pop(paquetes, paquete);
+            V(mutexPaquetes);
+            V(capacidadContenedor);
+            entregarPaquete(paquete);
+        }
+    }
+```
+- c) Modifique la solución a) para el caso en que haya E empleados Entregadores.
+```
+    queue paquetes;
+    sem capacidadContenedor= N;
+    sem mutexPaquetes= 1;
+    sem avisoEntrega= 0;
+    process Preparador {
+        text paquete;
+
+        while (true){
+            paquete= prepararPaquete();
+            P(capacidadContenedor);
+            P(mutexPaquetes);
+            push(paquetes, paquete);
+            V(mutexPaquetes);
+            V(avisoEntrega);
+        }
+    }
+
+    process Entregador [i=1..E] {
+        text paquete;
+
+        while(true){
+            P(avisoEntrega);
+            P(mutexPaquetes);
+            pop(paquetes, paquete);
+            V(mutexPaquetes);
+            V(capacidadContenedor);
+            entregarPaquete(paquete);
+        }
+    }
+```
+- d) Modifique la solución a) para el caso en que haya P empleados Preparadores y E empleados Entregadores.
+```
+    queue paquetes;
+    sem capacidadContenedor= N;
+    sem mutexPaquetes= 1;
+    sem avisoEntrega= 0;
+    process Preparador [i=1..P] {
+        text paquete;
+
+        while (true){
+            paquete= prepararPaquete();
+            P(capacidadContenedor);
+            P(mutexPaquetes);
+            push(paquetes, paquete);
+            V(mutexPaquetes);
+            V(avisoEntrega);
+        }
+    }
+
+    process Entregador [i=1..E] {
+        text paquete;
+
+        while(true){
+            P(avisoEntrega);
+            P(mutexPaquetes);
+            pop(paquetes, paquete);
+            V(mutexPaquetes);
+            V(capacidadContenedor);
+            entregarPaquete(paquete);
+        }
+    }
+```
 
 ## 6.
 Existen N personas que deben imprimir un trabajo cada una. Resolver cada ítem usando semáforos:
 - a) Implemente una solución suponiendo que existe una única impresora compartida por todas las personas, y las mismas la deben usar de a una persona a la vez, sin importar el orden. Existe una función *Imprimir(documento)* llamada por la persona que simula el uso de la impresora. Sólo se deben usar los procesos que representan a las Personas.
+```
+    sem mutexImpresora= 1;
+    process Persona[i=1..N]{
+        text documento;
+        
+        documento= generarDocumento();
+        P(mutexImpresora);
+        Imprimir(documento);
+        V(mutexImpresora);
+    }
+```
 - b) Modifique la solución de (a) para el caso en que se deba respetar el orden de llegada.
+```
+    sem mutexImpresora= 1;
+    queue fila;
+    sem esperaTurno[N]= ([N] 0);
+    boolean libre= true;
+    
+    process Persona[i:1..N]{
+        text documento;
+
+        documento= generarDocumento();
+        P(mutexImpresora);
+        if (not libre){
+            push(fila, i);
+            P(esperaTurno[i]);
+        } else{
+            libre= false;
+        }
+        Imprimir(documento);
+        P(mutexImpresora);
+        if (not empty fila){
+            pop(fila, aux);
+            V(esperaTurno[aux]);
+        } else {
+            libre= true;
+        }
+        V(mutexImpresora);
+    }
+
+```
 - c) Modifique la solución de (a) para el caso en que se deba respetar estrictamente el orden dado por el identificador del proceso (la persona X no puede usar la impresora hasta que no haya terminado de usarla la persona X-1).
 - d) Modifique la solución de (b) para el caso en que además hay un proceso Coordinador que le indica a cada persona que es su turno de usar la impresora.
 - e) Modificar la solución (d) para el caso en que sean 5 impresoras. El coordinador le indica a la persona cuando puede usar una impresora, y cual debe usar.
