@@ -722,7 +722,7 @@ En un vacunatorio hay **un empleado** de salud para vacunar a **50 personas**. E
         P(mutexCola);
         push(fila, i);
         cant++;
-        if (cant > 5){
+        if (cant >= 5){
             V(avisoGrupo);
             cant= cant - 5;
         }
@@ -753,8 +753,153 @@ En un vacunatorio hay **un empleado** de salud para vacunar a **50 personas**. E
 ## 12.
 Simular la atención en una Terminal de Micros que posee 3 puestos para hisopar a **150 pasajeros**. En cada puesto hay **una Enfermera** que atiende a los pasajeros de acuerdo con el orden de llegada al mismo. Cuando llega un pasajero se dirige al **Recepcionista**, quien le indica qué puesto es el que tiene menos gente esperando. Luego se dirige al puesto y espera a que la enfermera correspondiente lo llame para hisoparlo. Finalmente, se retira.
 - a) Implemente una solución considerando los procesos Pasajeros, Enfermera y Recepcionista.
+```
+    // recepción
+    queue colaRecepcion;
+    sem mutexRecepcion= 1;
+    sem hayPasajero= 0;
+    sem esperaPuesto[150]= ([150] 0);
+    int asignado[150];
+
+    // cantidad de gente esperando en cada puesto
+    int cantEsperando[3]= ([3] 0);
+    sem mutexCant= 1;
+
+    // puestos
+    queue colaPuesto[3];
+    sem mutexPuesto[3]= ([3] 1);
+    sem hayEnPuesto[3]= ([3] 0);
+    sem esperaAtencion[150]= ([150] 0);
+
+    // terminación de las enfermeras
+    int atendidos= 0;
+    sem mutexAtendidos= 1;
+
+    process Pasajero[i=1..150]{
+        int p;
+
+        // va al recepcionista
+        P(mutexRecepcion);
+        push(colaRecepcion, i);
+        V(mutexRecepcion);
+        V(hayPasajero);
+        P(esperaPuesto[i]);
+        p= asignado[i];
+
+        // va al puesto que le indicaron
+        P(mutexPuesto[p]);
+        push(colaPuesto[p], i);
+        V(mutexPuesto[p]);
+        V(hayEnPuesto[p]);
+        P(esperaAtencion[i]);       // espera a que la enfermera termine de hisoparlo
+    }
+
+    process Recepcionista{
+        int id, min;
+
+        for k=1..150 {
+            P(hayPasajero);
+            P(mutexRecepcion);
+            pop(colaRecepcion, id);
+            V(mutexRecepcion);
+
+            P(mutexCant);
+            min= 1;
+            for p=2..3 {
+                if (cantEsperando[p] < cantEsperando[min])
+                    min= p;
+            }
+            cantEsperando[min]++;
+            V(mutexCant);
+
+            asignado[id]= min;
+            V(esperaPuesto[id]);
+        }
+    }
+
+    process Enfermera[p=1..3]{
+        int id;
+        boolean fin= false;
+
+        while (not fin){
+            P(hayEnPuesto[p]);
+            P(mutexAtendidos);
+            if (atendidos == 150){
+                fin= true;              // despertada para terminar, no hay pasajero
+                V(mutexAtendidos);
+            } else {
+                V(mutexAtendidos);
+
+                P(mutexPuesto[p]);
+                pop(colaPuesto[p], id);
+                V(mutexPuesto[p]);
+
+                P(mutexCant);
+                cantEsperando[p]--;
+                V(mutexCant);
+
+                Hisopar();
+                V(esperaAtencion[id]);
+
+                P(mutexAtendidos);
+                atendidos++;
+                if (atendidos == 150){
+                    for k=1..3 { V(hayEnPuesto[k]) }   // despierta a las 3 para terminar
+                }
+                V(mutexAtendidos);
+            }
+        }
+    }
+```
+- **Por qué el recepcionista cuenta al asignar:** suma 1 a `cantEsperando` del puesto en el momento de asignarlo, no cuando el pasajero llega. Así, si dos pasajeros salen de recepción casi juntos, el segundo ya ve al primero contado y no los manda a los dos al mismo puesto.
+- **Cuándo descuenta la enfermera:** resta 1 a `cantEsperando` cuando llama al pasajero, porque desde ese momento ya no está esperando.
+- **Orden de llegada en cada puesto:** cada puesto tiene su cola con su mutex, así que la enfermera atiende en el orden en que los pasajeros llegaron a **ese** puesto.
+- **Terminación:** la enfermera que atiende al pasajero número 150 despierta a las 3 con un `V(hayEnPuesto[k])` extra. Al despertar, cada una ve `atendidos == 150` y sabe que no hay un pasajero sino que tiene que terminar. Esto hace falta porque ninguna enfermera sabe de antemano cuántos pasajeros le van a tocar. Pasajeros y recepcionista ya terminan solos.
+- **Ningún mutex tomado al esperar:** nadie se bloquea con un mutex tomado, así que no hay deadlock.
 - b) Modifique la solución anterior para que sólo haya procesos Pasajeros y Enfermera, siendo los pasajeros quienes determinan por su cuenta qué puesto tiene menos personas esperando.
 
 **Nota:** suponga que existe una función *Hisopar()* que simula la atención del pasajero por parte de la enfermera correspondiente.
 
-*Solución propia:*
+```
+    int cant[3]= ([3] 0);       // gente esperando en cada puesto
+    sem mutexEspera= 1;
+    sem avisoLlegada[3]=([3] 0);
+    sem esperaTurno[150]= ([150] 0);
+    sem ingresoConsultorio[3]= ([3] 0);
+    sem finAtencion[150]= ([150] 0);
+    sem mutexFila[3]= ([3] 1);
+    queue fila[3];
+
+    process Pasajero[i=1..150]{
+        int puesto;
+
+        P(mutexEspera);
+        puesto= obtenerMenor(cant);
+        cant[puesto]++;
+        V(mutexEspera);
+        P(mutexFila[puesto]);
+        push(fila[puesto], i);
+        V(mutexFila[puesto]);
+        V(avisoLlegada[puesto]);
+        P(esperaTurno[i]);              // espera que la enfermera lo llame
+        V(ingresoConsultorio[puesto]);  // avisa que entró
+        P(finAtencion[i]);              // espera que termine de hisoparlo
+    }
+
+    process Enfermera[i=1..3]{
+        int aux;
+        while (true){
+            P(avisoLlegada[i]);
+            P(mutexFila[i]);
+            pop(fila[i], aux);
+            V(mutexFila[i]);
+            P(mutexEspera);
+            cant[i]--;                  // deja de estar esperando: lo llaman
+            V(mutexEspera);
+            V(esperaTurno[aux]);
+            P(ingresoConsultorio[i]);
+            Hisopar();
+            V(finAtencion[aux]);
+        }
+    }
+```
