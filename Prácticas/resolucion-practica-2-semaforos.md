@@ -323,16 +323,19 @@ Existen N personas que deben imprimir un trabajo cada una. Resolver cada ítem u
     sem esperaTurno[N]= ([N] 0);
     boolean libre= true;
     
-    process Persona[i:1..N]{
+    process Persona[i=1..N]{
         text documento;
+        int aux;
 
         documento= generarDocumento();
         P(mutexImpresora);
         if (not libre){
             push(fila, i);
+            V(mutexImpresora);
             P(esperaTurno[i]);
         } else{
             libre= false;
+            V(mutexImpresora);
         }
         Imprimir(documento);
         P(mutexImpresora);
@@ -347,10 +350,99 @@ Existen N personas que deben imprimir un trabajo cada una. Resolver cada ítem u
 
 ```
 - c) Modifique la solución de (a) para el caso en que se deba respetar estrictamente el orden dado por el identificador del proceso (la persona X no puede usar la impresora hasta que no haya terminado de usarla la persona X-1).
-- d) Modifique la solución de (b) para el caso en que además hay un proceso Coordinador que le indica a cada persona que es su turno de usar la impresora.
-- e) Modificar la solución (d) para el caso en que sean 5 impresoras. El coordinador le indica a la persona cuando puede usar una impresora, y cual debe usar.
+```
+    sem turno[N]= ([N] 0);
 
-*Solución propia:*
+    process Persona[i=1..N]{
+        text documento;
+
+        documento= generarDocumento();
+        if (i > 1)
+            P(turno[i]);        // espera a que termine la persona i-1
+        Imprimir(documento);
+        if (i < N)
+            V(turno[i+1]);      // habilita a la persona i+1
+    }
+```
+- d) Modifique la solución de (b) para el caso en que además hay un proceso Coordinador que le indica a cada persona que es su turno de usar la impresora.
+```
+    sem mutexCola= 1;
+    queue turnos;
+    sem avisoTurno= 0;
+    sem esperaTurno[N]= ([N] 0);
+    sem avisoFin= 0;
+    
+    process Persona[i=1..N]{
+        text documento;
+
+        documento= generarDocumento();
+        P(mutexCola);
+        push(turnos, i);
+        V(mutexCola);
+        V(avisoTurno);
+        P(esperaTurno[i]);
+        Imprimir(documento);
+        V(avisoFin);
+    }
+
+    process Coordinador{
+        int aux;
+
+        for j=1..N{
+            P(avisoTurno);
+            P(mutexCola);
+            pop(turnos, aux);
+            V(mutexCola);
+            V(esperaTurno[aux]);
+            P(avisoFin);
+        }
+    }
+```
+- e) Modificar la solución (d) para el caso en que sean 5 impresoras. El coordinador le indica a la persona cuando puede usar una impresora, y cual debe usar.
+```
+    sem mutexCola= 1;
+    queue turnos;
+    sem avisoTurno= 0;
+    sem esperaTurno[N]= ([N] 0);
+    int asignacion[N];
+    sem mutexImpresoras= 1;
+    queue impresoras= (1,2,3,4,5);
+    sem avisoDisponibles= 5;
+
+    process Persona[i=1..N]{
+        text documento;
+        int asignada;
+
+        documento= generarDocumento();
+        P(mutexCola);
+        push(turnos, i);
+        V(mutexCola);
+        V(avisoTurno);
+        P(esperaTurno[i]);
+        asignada= asignacion[i];
+        Imprimir(asignada, documento);
+        P(mutexImpresoras);
+        push(impresoras, asignada);
+        V(mutexImpresoras);
+        V(avisoDisponibles);
+    }
+
+    process Coordinador{
+        int aux, nro;
+        for j=1..N{
+            P(avisoDisponibles);
+            P(avisoTurno);
+            P(mutexCola);
+            pop(turnos, aux);
+            V(mutexCola);
+            P(mutexImpresoras);
+            pop(impresoras, nro);
+            V(mutexImpresoras);
+            asignacion[aux]= nro;
+            V(esperaTurno[aux]);
+        }
+    }
+```
 
 ## 7.
 Suponga que se tiene un curso con 50 alumnos. Cada alumno debe realizar una tarea y existen 10 enunciados posibles. Una vez que todos los alumnos eligieron su tarea, comienzan a realizarla. Cada vez que un alumno termina su tarea, le avisa al profesor y se queda esperando el puntaje del grupo (depende de todos aquellos que comparten el mismo enunciado). Cuando un grupo terminó, el profesor les otorga un puntaje que representa el orden en que se terminó esa tarea de las 10 posibles.
