@@ -8,7 +8,8 @@ Prácticas y material de programación concurrente, cursada 2do semestre 2026- F
   * [Memoria compartida](https://github.com/ssofiaavila/Programacion-concurrente--Informatica--UNLP/tree/main/Parciales/Memoria%20compartida-%201ra%20parte)
   * [Memoria distribuida](https://github.com/ssofiaavila/Programacion-concurrente--Informatica--UNLP/tree/main/Parciales/Memoria%20distribuida-%202da%20parte)
   * [Enunciados y soluciones años anteriores](https://github.com/ssofiaavila/Programacion-concurrente--Informatica--UNLP/tree/main/Parciales/Soluciones%20a%C3%B1os%20anteriores)
-* [Promoción:](https://github.com/ssofiaavila/Programacion-concurrente--Informatica--UNLP/tree/main/Promoci%C3%B3n) material para el examen teórico de promoción.* Prácticas: enunciados, explicaciones y resoluciones.
+* [Promoción:](https://github.com/ssofiaavila/Programacion-concurrente--Informatica--UNLP/tree/main/Promoci%C3%B3n) material para el examen teórico de promoción.
+* Prácticas: enunciados, explicaciones y resoluciones.
     * [Enunciados](https://github.com/ssofiaavila/Programacion-concurrente--Informatica--UNLP/tree/main/Pr%C3%A1cticas/Enunciados)
     * [Explicaciones](https://github.com/ssofiaavila/Programacion-concurrente--Informatica--UNLP/tree/main/Pr%C3%A1cticas/Explicaciones)
     * [Resoluciones](https://github.com/ssofiaavila/Programacion-concurrente--Informatica--UNLP/tree/main/Pr%C3%A1cticas)  
