@@ -312,12 +312,50 @@ Siempre se repite el mismo patrón: **esquinas, bordes y medio**. En general:
 - 1 interior × 4 = 4
 - **Por ronda: 24 mensajes.** Total: 24 × 4 rondas = **96 mensajes**.
 
-**Fórmulas** (dan lo mismo que sumar la tabla):
-- 4 vecinos: **4n(n−1)** por ronda. Con n = 3: 4·3·2 = 24 ✓
-- 8 vecinos: **4(2n−1)(n−1)** por ronda. Con n = 3: 4·5·2 = 40
-- **Total = mensajes por ronda × rondas.**
-
 > Si no te acordás la fórmula, armá la tabla: esquinas, bordes e interiores. Siempre sale.
+
+### Todas las fórmulas juntas (grilla de n×n)
+
+| | 4 vecinos | 8 vecinos (con diagonales) |
+|---|---|---|
+| **Rondas** | 2(n−1) | n−1 |
+| **Mensajes por ronda** | 4n(n−1) | 4(2n−1)(n−1) |
+| **Mensajes en total** | 8n(n−1)² | 4(2n−1)(n−1)² |
+
+#### De dónde sale cada una
+
+**Rondas = los pasos de una esquina a la esquina opuesta.**
+El máximo avanza un casillero por ronda, y en el peor caso tiene que cruzar toda la grilla.
+- **4 vecinos:** no puede ir en diagonal, así que da n−1 pasos a la derecha y n−1 hacia abajo. En total, **2(n−1)**.
+- **8 vecinos:** puede ir en diagonal y avanza en las dos direcciones a la vez. Le alcanza con **n−1** pasos.
+
+**Mensajes por ronda = 2 × cantidad de "pares de vecinos".**
+Pensá cada par de vecinos como dos personas conectadas por un hilo. En cada ronda, por cada hilo viajan **2 mensajes**, uno para cada lado.
+
+Con 4 vecinos, los hilos se cuentan así:
+- **Horizontales:** cada fila tiene n−1 hilos, y hay n filas: n(n−1).
+- **Verticales:** pasa lo mismo, n(n−1).
+- Total de hilos: 2n(n−1). Como por cada hilo viajan 2 mensajes, son **4n(n−1)** mensajes por ronda.
+
+Con 8 vecinos, además están las diagonales. Cada cuadradito de 2×2 tiene 2 diagonales y hay (n−1)² cuadraditos, así que se suman 2(n−1)² hilos. Si sumás los dos tipos de hilos y multiplicás por 2, da **4(2n−1)(n−1)**.
+
+**Total = mensajes por ronda × rondas.**
+
+#### Ejemplo con n = 3
+
+| | 4 vecinos | 8 vecinos |
+|---|---|---|
+| Rondas | 2·2 = **4** | **2** |
+| Por ronda | 4·3·2 = **24** | 4·5·2 = **40** |
+| Total | 24 × 4 = **96** | 40 × 2 = **80** |
+
+Coinciden con lo que da sumar las casillas de las grillas de arriba (24 y 40).
+
+#### Para memorizar
+
+- **Rondas:** cuántos pasos hay de una esquina a la otra.
+- **Mensajes por ronda:** cada par de vecinos se manda 2 mensajes.
+- **Total:** una cosa por la otra.
 
 ### El código (siempre el mismo esqueleto)
 
