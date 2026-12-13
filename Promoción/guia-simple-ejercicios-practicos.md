@@ -128,14 +128,77 @@ Límite = 1 / 0,2 = **5**. Con 4 procesadores: 1 / (0,2 + 0,8/4) = 1 / 0,4 = **2
 
 ## 3. Heartbeat en grilla
 
-Cada proceso de una grilla tiene un valor y todos tienen que terminar sabiendo el máximo (o el mínimo).
+### La idea, con un ejemplo de la vida real
 
-### Lo que hay que decir
+Imaginá un aula con los bancos en una cuadrícula de 3×3. Cada alumno tiene una nota escrita en un papel y quieren saber **cuál es la nota más alta** del aula. La regla es que **solo pueden hablar con los compañeros de al lado**: adelante, atrás, izquierda y derecha. No pueden gritar ni levantarse.
 
-- **Rondas:** con 4 vecinos → **2(n−1)**. Con 8 vecinos (diagonales) → **n−1**.
-- **Usar PMA**, porque con PMS todos se bloquean al mandar al mismo tiempo.
-- **Mensajes por ronda** (si lo piden): 4 vecinos → **4n(n−1)**. 8 vecinos → **4(2n−1)(n−1)**.
-  Total = mensajes por ronda × rondas.
+Entonces hacen esto, todos al mismo tiempo:
+
+1. Cada uno **le dice** a sus vecinos la nota más alta que conoce hasta ahora.
+2. Cada uno **escucha** lo que le dicen sus vecinos.
+3. Si escuchó una nota más alta que la suya, **la anota** y la toma como la más alta que conoce.
+
+Eso es **una ronda**. Repiten las rondas hasta que la nota más alta llegó a todos.
+
+**¿Por qué se llama heartbeat (latido)?** Porque cada ronda es como un latido del corazón: primero todos **envían hacia afuera** y después todos **reciben hacia adentro**, y vuelven a empezar.
+
+### Cómo viaja el máximo, ronda por ronda
+
+Grilla de 3×3. El máximo es **9** y está en una esquina, que es el peor caso porque es lo más lejos posible del otro lado. Un `9` indica que ese proceso ya conoce el máximo y un `·`, que todavía no.
+
+```
+Inicio      Ronda 1     Ronda 2     Ronda 3     Ronda 4
+9 · ·       9 9 ·       9 9 9       9 9 9       9 9 9
+· · ·       9 · ·       9 9 ·       9 9 9       9 9 9
+· · ·       · · ·       9 · ·       9 9 ·       9 9 9
+```
+
+En cada ronda, el 9 **avanza un paso** hacia los costados. Para llegar a la esquina opuesta tiene que dar n−1 pasos a la derecha y n−1 pasos hacia abajo: **2(n−1) pasos**. Con n = 3, son **4 rondas**.
+
+**¿Y con 8 vecinos (contando las diagonales)?** El 9 puede avanzar en diagonal, así que llega en la mitad de pasos:
+
+```
+Inicio      Ronda 1     Ronda 2
+9 · ·       9 9 ·       9 9 9
+· · ·       9 9 ·       9 9 9
+· · ·       · · ·       9 9 9
+```
+
+Con 8 vecinos alcanza con **n−1 rondas**. Con n = 3, son **2 rondas**.
+
+> **¿Por qué hacer siempre la cantidad de rondas del peor caso?** Porque ningún proceso sabe dónde está el máximo. Para estar seguros de que le llegó a todos, hay que hacer las rondas que necesita la esquina más lejana.
+
+### ¿Por qué PMA y no PMS?
+
+En cada ronda, **todos envían primero** y recién después reciben.
+
+- Con **PMS** (envío sincrónico), el `send` se bloquea hasta que el otro hace `receive`. Como todos están enviando y nadie está recibiendo, **todos quedan trabados: deadlock**.
+- Con **PMA** (envío asincrónico), el `send` deja el mensaje en el canal y sigue. Todos terminan de enviar, pasan a recibir y los mensajes ya los están esperando.
+
+**Para el examen:** "Uso PMA porque todos los procesos envían a la vez antes de recibir. Con PMS el send bloquearía hasta que el vecino reciba, y como todos están enviando habría deadlock".
+
+### ¿Cuántos mensajes se envían?
+
+En cada ronda, cada proceso manda **un mensaje a cada vecino**. Hay que sumar cuántos vecinos tiene cada uno:
+
+| Tipo de proceso | Cuántos hay | Vecinos (4 direcciones) | Vecinos (8 direcciones) |
+|---|---|---|---|
+| Esquina | 4 | 2 | 3 |
+| Borde (sin esquinas) | 4(n−2) | 3 | 5 |
+| Interior | (n−2)² | 4 | 8 |
+
+**Ejemplo con 3×3 y 4 vecinos:**
+- 4 esquinas × 2 = 8
+- 4 bordes × 3 = 12
+- 1 interior × 4 = 4
+- **Por ronda: 24 mensajes.** Total: 24 × 4 rondas = **96 mensajes**.
+
+**Fórmulas** (dan lo mismo que sumar la tabla):
+- 4 vecinos: **4n(n−1)** por ronda. Con n = 3: 4·3·2 = 24 ✓
+- 8 vecinos: **4(2n−1)(n−1)** por ronda. Con n = 3: 4·5·2 = 40
+- **Total = mensajes por ronda × rondas.**
+
+> Si no te acordás la fórmula, armá la tabla: esquinas, bordes e interiores. Siempre sale.
 
 ### El código (siempre el mismo esqueleto)
 
@@ -157,6 +220,41 @@ process P[i = 1 to n, j = 1 to n] {
 ```
 
 Para memorizar: **mandar, recibir, comparar**, repetido tantas veces como rondas.
+
+**Línea por línea:**
+- `chan valores[1:n, 1:n]`: cada proceso tiene **su propio buzón**. Los vecinos dejan ahí sus mensajes.
+- `int max = v`: al principio, lo más alto que conozco es mi propio valor.
+- `for [k = 1 to 2*(n-1)]`: hago todas las rondas del peor caso.
+- `send valores[x,y](max)`: dejo lo que sé en el buzón de cada vecino.
+- `receive valores[i,j](nuevo)`: leo mi buzón **una vez por cada vecino**, porque cada vecino me manda exactamente un mensaje por ronda.
+- `if (nuevo > max) max = nuevo`: me quedo con el mayor.
+
+**Si querés escribir "cada vecino" de forma concreta** (con 4 vecinos), mirás si existe cada uno:
+
+```
+if (i > 1) send valores[i-1, j](max);      -- arriba
+if (i < n) send valores[i+1, j](max);      -- abajo
+if (j > 1) send valores[i, j-1](max);      -- izquierda
+if (j < n) send valores[i, j+1](max);      -- derecha
+```
+
+Y recibís tantas veces como vecinos tengas (2 si sos esquina, 3 si sos borde, 4 si sos interior).
+
+### Variantes que pueden pedir
+
+- **Mínimo en lugar de máximo:** cambiar `>` por `<`.
+- **Mínimo y máximo juntos:** mandar los dos valores en el mismo mensaje: `send valores[x,y](min, max)`.
+- **Saber también quién tiene el máximo:** mandar el valor y la posición: `send valores[x,y](max, fila, col)`. Cuando cambiás el máximo, también cambiás la posición.
+- **8 vecinos:** el mismo código, pero con `n-1` rondas y los vecinos diagonales.
+
+### Preguntas típicas y qué responder
+
+| Te preguntan | Respondés |
+|---|---|
+| ¿Cuántas rondas? | 4 vecinos: 2(n−1). 8 vecinos: n−1. Es la distancia más larga de la grilla. |
+| ¿PMA o PMS? | PMA. Con PMS, todos envían a la vez y queda deadlock. |
+| ¿Cuántos mensajes? | Tabla de esquinas, bordes e interiores, o la fórmula, por la cantidad de rondas. |
+| ¿Cómo se podría mejorar? | Con diagonales hacen falta menos rondas. También se puede cortar antes si en una ronda nadie cambió su máximo. |
 
 ---
 
