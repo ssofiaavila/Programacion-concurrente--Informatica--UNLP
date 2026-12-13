@@ -142,6 +142,96 @@ Eso es **una ronda**. Repiten las rondas hasta que la nota más alta llegó a to
 
 **¿Por qué se llama heartbeat (latido)?** Porque cada ronda es como un latido del corazón: primero todos **envían hacia afuera** y después todos **reciben hacia adentro**, y vuelven a empezar.
 
+### ¿Qué es un vecino?
+
+**Un vecino es el proceso que está pegado al tuyo.** Con 4 vecinos solo cuentan los de **arriba, abajo, izquierda y derecha**, como el compañero de adelante, el de atrás y los de cada costado en el aula.
+
+Marcamos con **X** al proceso que miramos y con **V** a sus vecinos.
+
+**En el medio**, X tiene compañeros en las 4 direcciones: **4 vecinos**.
+```
+·  V  ·
+V  X  V
+·  V  ·
+```
+
+**En un borde**, arriba hay una pared y no tiene a nadie: **3 vecinos**.
+```
+V  X  V      ← pared arriba
+·  V  ·
+·  ·  ·
+```
+
+**En una esquina**, hay dos paredes (arriba y a la izquierda): **2 vecinos**.
+```
+X  V  ·      ← pared arriba y a la izquierda
+V  ·  ·
+·  ·  ·
+```
+
+Es como en el aula: el alumno del rincón tiene menos compañeros al lado que el del centro.
+
+**Con 8 vecinos** también cuentan las diagonales. En el medio:
+```
+V  V  V
+V  X  V      ← 8 vecinos
+V  V  V
+```
+En un borde quedan 5 y en una esquina, 3.
+
+### ¿Qué es una ronda?
+
+Una **ronda** es un turno completo en el que **todos hacen lo mismo una vez**:
+
+1. Cada uno **le manda** a sus vecinos el número más alto que conoce.
+2. Cada uno **recibe** lo que le mandaron sus vecinos.
+3. Cada uno **se queda con el más alto** entre el suyo y los que recibió.
+
+Cuando todos terminaron esos 3 pasos, termina la ronda y empieza la siguiente. Es como un turno en un juego de mesa: todos juegan una vez y recién después arranca el turno siguiente.
+
+**Ejemplo con 3 personas en fila:**
+
+```
+Ana — Beto — Caro
+ 5     2      9
+```
+
+Ana solo habla con Beto, y Caro también solo con Beto. Beto está en el medio, así que habla con las dos.
+
+**Ronda 1:**
+- Ana le dice "5" a Beto. Beto les dice "2" a Ana y a Caro. Caro le dice "9" a Beto.
+- Ana recibió un 2 y se queda con su **5**. Beto recibió un 5 y un 9, y se queda con **9**. Caro recibió un 2 y se queda con su **9**.
+
+```
+Ana — Beto — Caro
+ 5     9      9
+```
+
+Ana todavía no sabe que el máximo es 9, porque Caro no le puede hablar directo.
+
+**Ronda 2:**
+- Todos vuelven a decir lo que saben. Beto le dice "9" a Ana.
+- Ana se queda con **9**.
+
+```
+Ana — Beto — Caro
+ 9     9      9
+```
+
+Hicieron falta **2 rondas**, porque el 9 tenía que dar 2 pasos (de Caro a Beto y de Beto a Ana), y **en cada ronda avanza un solo paso**.
+
+**En el código**, cada ronda es una vuelta del `for`:
+
+```
+for [k = 1 to 2*(n-1)] {     ← cada vuelta es una ronda
+    mandar a los vecinos
+    recibir de los vecinos
+    quedarme con el mayor
+}
+```
+
+En la grilla pasa lo mismo, con más gente: en cada ronda el máximo avanza un casillero, y la cantidad de rondas es cuántos pasos tiene que dar hasta el casillero más lejano.
+
 ### Cómo viaja el máximo, ronda por ronda
 
 Grilla de 3×3. El máximo es **9** y está en una esquina, que es el peor caso porque es lo más lejos posible del otro lado. Un `9` indica que ese proceso ya conoce el máximo y un `·`, que todavía no.
@@ -179,7 +269,36 @@ En cada ronda, **todos envían primero** y recién después reciben.
 
 ### ¿Cuántos mensajes se envían?
 
-En cada ronda, cada proceso manda **un mensaje a cada vecino**. Hay que sumar cuántos vecinos tiene cada uno:
+En cada ronda, cada proceso manda **un mensaje a cada vecino que tiene**.
+
+**El truco:** dibujá la grilla, escribí en cada casilla cuántos vecinos tiene ese proceso y sumá todo.
+
+Grilla de 3×3 con 4 vecinos:
+```
+2  3  2
+3  4  3
+2  3  2
+```
+2+3+2+3+4+3+2+3+2 = **24 mensajes por ronda**.
+
+Grilla de 4×4 con 4 vecinos:
+```
+2  3  3  2
+3  4  4  3
+3  4  4  3
+2  3  3  2
+```
+4 esquinas × 2 + 8 bordes × 3 + 4 del medio × 4 = 8 + 24 + 16 = **48 mensajes por ronda**.
+
+Grilla de 3×3 con 8 vecinos:
+```
+3  5  3
+5  8  5
+3  5  3
+```
+3+5+3+5+8+5+3+5+3 = **40 mensajes por ronda**.
+
+Siempre se repite el mismo patrón: **esquinas, bordes y medio**. En general:
 
 | Tipo de proceso | Cuántos hay | Vecinos (4 direcciones) | Vecinos (8 direcciones) |
 |---|---|---|---|
